@@ -407,6 +407,8 @@ p .gold-em { color: var(--gold); font-weight: 600; }
 .video-card { border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--ink-soft); }
 .video-embed { position: relative; aspect-ratio: 16/9; background: #000; }
 .video-embed iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.video-direct-link { position: absolute; right: 14px; bottom: 14px; z-index: 3; display: inline-flex; align-items: center; justify-content: center; padding: 9px 12px; border-radius: 999px; background: rgba(10,10,10,.78); color: #fff; border: 1px solid rgba(227,191,83,.45); font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; backdrop-filter: blur(10px); }
+.video-direct-link:hover { color: var(--black); background: var(--gold); border-color: var(--gold); }
 .video-card .vcap { padding: 1rem 1.25rem; font-size: .92rem; color: #d0d0d0; }
 .video-card .vcap span { display: block; color: var(--mute); font-size: .82rem; margin-top: .2rem; }
 
@@ -943,30 +945,81 @@ body::after {
   document.querySelectorAll(".marquee").forEach(initMarquee);
 
   /* ---------- YouTube facades (load embed only on click) ---------- */
-  document.querySelectorAll(".video-facade").forEach(function (el) {
-    var id = el.dataset.youtube;
-    if (!id) return;
-    // use the highest-res thumbnail that exists, falling back gracefully
-    var img = new Image();
-    img.onload = function () { if (img.naturalWidth > 120) el.style.backgroundImage = "url(https://i.ytimg.com/vi/" + id + "/maxresdefault.jpg)"; };
-    img.src = "https://i.ytimg.com/vi/" + id + "/maxresdefault.jpg";
-    el.style.backgroundImage = "url(https://i.ytimg.com/vi/" + id + "/hqdefault.jpg)";
-    function activate() {
-      // YouTube blocks embedded playback when the page is opened as a local file (file://).
-      // In that case open the video on YouTube instead of showing a broken player.
-      if (location.protocol === "file:") {
-        window.open("https://www.youtube.com/watch?v=" + id, "_blank", "noopener");
-        return;
-      }
-      var frame = document.createElement("iframe");
-      frame.setAttribute("allow", "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture");
-      frame.setAttribute("allowfullscreen", "");
-      frame.setAttribute("title", el.getAttribute("aria-label") || "Video");
-      frame.src = "https://www.youtube.com/embed/" + id + "?autoplay=1&rel=0";
-      el.parentNode.replaceChild(frame, el);
+  (function () {
+    function cleanId(value) {
+      return String(value || "").trim();
     }
-    el.addEventListener("click", activate);
-  });
+
+    function watchUrl(id) {
+      return "https://www.youtube.com/watch?v=" + encodeURIComponent(id);
+    }
+
+    function embedUrl(id) {
+      var origin = "";
+      if (window.location && window.location.origin && window.location.origin !== "null") {
+        origin = "&origin=" + encodeURIComponent(window.location.origin);
+      }
+      return "https://www.youtube-nocookie.com/embed/" + encodeURIComponent(id) +
+        "?autoplay=1&rel=0&modestbranding=1&playsinline=1" + origin;
+    }
+
+    document.querySelectorAll(".video-facade").forEach(function (el) {
+      var id = cleanId(el.dataset.youtube);
+      if (!id) return;
+
+      if (el.tagName.toLowerCase() === "button" && !el.hasAttribute("type")) {
+        el.setAttribute("type", "button");
+      }
+
+      var thumbDefault = "https://i.ytimg.com/vi/" + encodeURIComponent(id) + "/hqdefault.jpg";
+      var thumbMax = "https://i.ytimg.com/vi/" + encodeURIComponent(id) + "/maxresdefault.jpg";
+      el.style.backgroundImage = "url('" + thumbDefault + "')";
+
+      var img = new Image();
+      img.onload = function () {
+        if (img.naturalWidth > 120) {
+          el.style.backgroundImage = "url('" + thumbMax + "')";
+        }
+      };
+      img.src = thumbMax;
+
+      function activate(event) {
+        if (event) event.preventDefault();
+
+        var url = watchUrl(id);
+        if (location.protocol === "file:") {
+          window.open(url, "_blank", "noopener");
+          return;
+        }
+
+        var parent = el.closest(".video-embed") || el.parentNode;
+        if (!parent) {
+          window.open(url, "_blank", "noopener");
+          return;
+        }
+
+        var frame = document.createElement("iframe");
+        frame.title = el.getAttribute("aria-label") || "YouTube video";
+        frame.src = embedUrl(id);
+        frame.loading = "eager";
+        frame.referrerPolicy = "strict-origin-when-cross-origin";
+        frame.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share";
+        frame.allowFullscreen = true;
+
+        var direct = document.createElement("a");
+        direct.className = "video-direct-link";
+        direct.href = url;
+        direct.target = "_blank";
+        direct.rel = "noopener";
+        direct.textContent = "Open on YouTube";
+
+        parent.replaceChild(frame, el);
+        parent.appendChild(direct);
+      }
+
+      el.addEventListener("click", activate);
+    });
+  })();
 
   /* ---------- Forms → email (FormSubmit relay, no CRM needed) ----------
      All submissions are emailed here. To change the inbox, edit this one line.
